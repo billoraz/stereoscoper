@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Stereoscopic Viewer</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #000000;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        /* Header & Controls */
+        #controls {
+            padding: 12px 15px;
+            background-color: #1e1e1e;
+            text-align: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.8);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .instructions {
+            margin: 0;
+            font-size: 13px;
+            color: #bbb;
+        }
+
+        .action-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+        }
+
+        input[type="file"] {
+            max-width: 100%;
+            font-size: 14px;
+        }
+
+        #url-input {
+            width: 100%;
+            max-width: 280px;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            background-color: #222;
+            color: #fff;
+            font-size: 14px;
+        }
+
+        #url-input::placeholder {
+            color: #888;
+        }
+
+        .divider {
+            font-size: 12px;
+            color: #666;
+            margin: 0 5px;
+        }
+
+        button {
+            padding: 8px 16px;
+            background-color: #007aff;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:active {
+            background-color: #0056b3;
+        }
+
+        button:disabled {
+            background-color: #444;
+            color: #888;
+            cursor: not-allowed;
+        }
+
+        #btn-swap {
+            background-color: #34c759;
+        }
+        #btn-swap:active {
+            background-color: #248a3d;
+        }
+
+        /* Splitter UI for Single Image */
+        #split-ui {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            flex: 1;
+            padding: 20px;
+            overflow: hidden;
+            background-color: #111;
+        }
+
+        #split-wrapper {
+            position: relative;
+            max-width: 100%;
+            max-height: 60vh;
+            display: flex;
+            justify-content: center;
+        }
+
+        #preview-img {
+            max-width: 100%;
+            max-height: 60vh;
+            display: block;
+            object-fit: contain;
+        }
+
+        #split-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background-color: #ff3b30;
+            left: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 8px rgba(255, 59, 48, 0.8);
+            z-index: 10;
+        }
+
+        .slider-container {
+            width: 100%;
+            max-width: 400px;
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        #split-slider {
+            width: 100%;
+            margin-bottom: 10px;
+        }
+
+        /* Stereoscopic View */
+        #stereo-ui {
+            display: flex;
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+        }
+
+        .view-panel {
+            flex: 1;
+            width: 50%;
+            height: 100%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border-right: 1px solid #222;
+        }
+
+        .view-panel:last-child {
+            border-right: none;
+        }
+
+        .stereo-img {
+            max-height: 100%;
+            max-width: none; /* Allow image to be wider than container for dragging */
+            cursor: grab;
+            /* touch-action: none is critical for mobile to prevent scrolling while dragging */
+            touch-action: none; 
+            transform: translateX(0px);
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+
+        .stereo-img:active {
+            cursor: grabbing;
+        }
+
+        /* Placeholder state */
+        #placeholder {
+            display: flex;
+            flex: 1;
+            align-items: center;
+            justify-content: center;
+            color: #555;
+            font-size: 16px;
+            text-align: center;
+            padding: 20px;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .error-text {
+            color: #ff3b30;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <p class="instructions">Upload file(s) or paste a direct image URL.</p>
+        <div class="action-row">
+            <input type="file" id="file-input" accept="image/*" multiple>
+        </div>
+        <div class="action-row">
+            <span class="divider">— OR —</span>
+        </div>
+        <div class="action-row" style="flex-wrap: nowrap;">
+            <input type="text" id="url-input" placeholder="Paste image URL here...">
+            <button id="btn-load-url">Load</button>
+        </div>
+        <div class="action-row" style="margin-top: 5px;">
+            <button id="btn-split" style="display: none;">Confirm Split</button>
+            <button id="btn-swap" style="display: none;">Swap Left/Right</button>
+        </div>
+    </div>
+
+    <!-- Initial Placeholder -->
+    <div id="placeholder">
+        <div>Please select an image or paste a URL above to begin.</div>
+        <div id="error-message" class="error-text" style="display: none;"></div>
+    </div>
+
+    <!-- Interface for splitting a single image -->
+    <div id="split-ui">
+        <p style="margin-top: 0; color: #ccc;">Adjust the red line to the center of the two frames.</p>
+        <div id="split-wrapper">
+            <img id="preview-img" src="" alt="Preview">
+            <div id="split-line"></div>
+        </div>
+        <div class="slider-container">
+            <input type="range" id="split-slider" min="0" max="100" value="50" step="0.1">
+        </div>
+    </div>
+
+    <!-- Interface for viewing and adjusting stereoscopic images -->
+    <div id="stereo-ui" style="display: none;">
+        <div class="view-panel" id="panel-left">
+            <img class="stereo-img" id="img-left" src="" alt="Left View">
+        </div>
+        <div class="view-panel" id="panel-right">
+            <img class="stereo-img" id="img-right" src="" alt="Right View">
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('file-input');
+        const urlInput = document.getElementById('url-input');
+        const btnLoadUrl = document.getElementById('btn-load-url');
+        
+        const splitUI = document.getElementById('split-ui');
+        const stereoUI = document.getElementById('stereo-ui');
+        const placeholder = document.getElementById('placeholder');
+        const errorMessage = document.getElementById('error-message');
+        
+        const btnSplit = document.getElementById('btn-split');
+        const btnSwap = document.getElementById('btn-swap');
+        
+        const previewImg = document.getElementById('preview-img');
+        const splitSlider = document.getElementById('split-slider');
+        const splitLine = document.getElementById('split-line');
+
+        const imgLeft = document.getElementById('img-left');
+        const imgRight = document.getElementById('img-right');
+
+        let rawImageObj = new Image();
+
+        // State trackers for dragging
+        let currentTransformLeft = 0;
+        let currentTransformRight = 0;
+
+        function resetUI() {
+            resetDrags();
+            placeholder.style.display = 'none';
+            errorMessage.style.display = 'none';
+            splitUI.style.display = 'none';
+            stereoUI.style.display = 'none';
+            btnSplit.style.display = 'none';
+            btnSwap.style.display = 'none';
+        }
+
+        function showError(msg) {
+            resetUI();
+            placeholder.style.display = 'flex';
+            errorMessage.style.display = 'block';
+            errorMessage.textContent = msg;
+        }
+
+        // 1. Handle File Uploads
+        fileInput.addEventListener('change', (e) => {
+            const files = e.target.files;
+            if (files.length === 0) return;
+
+            resetUI();
+            urlInput.value = ''; // Clear URL input when file is selected
+
+            if (files.length === 1) {
+                // Single Image Mode: Setup Splitter
+                const fileURL = URL.createObjectURL(files[0]);
+                rawImageObj.onload = () => {
+                    previewImg.src = fileURL;
+                    splitUI.style.display = 'flex';
+                    btnSplit.style.display = 'inline-block';
+                    splitSlider.value = 50;
+                    splitLine.style.left = '50%';
+                };
+                rawImageObj.onerror = () => showError("Failed to load local file.");
+                rawImageObj.removeAttribute('crossOrigin'); // Not needed for local files
+                rawImageObj.src = fileURL;
+
+            } else if (files.length >= 2) {
+                // Dual Image Mode: Direct to Stereo
+                imgLeft.src = URL.createObjectURL(files[0]);
+                imgRight.src = URL.createObjectURL(files[1]);
+                btnSwap.style.display = 'inline-block';
+                stereoUI.style.display = 'flex';
+            }
+        });
+
+        // 2. Handle URL Loading
+        btnLoadUrl.addEventListener('click', () => {
+            const url = urlInput.value.trim();
+            if (!url) return;
+
+            resetUI();
+            fileInput.value = ''; // Clear file input when URL is used
+
+            // Setup crossOrigin to allow canvas manipulation later
+            rawImageObj.crossOrigin = "Anonymous";
+            
+            rawImageObj.onload = () => {
+                previewImg.src = url;
+                splitUI.style.display = 'flex';
+                btnSplit.style.display = 'inline-block';
+                splitSlider.value = 50;
+                splitLine.style.left = '50%';
+            };
+            
+            rawImageObj.onerror = () => {
+                showError("Error loading image. The website might be blocking cross-origin requests. Try downloading the image and uploading it as a file instead.");
+            };
+
+            rawImageObj.src = url;
+        });
+
+        // 3. Update Split Line on Slider Drag
+        splitSlider.addEventListener('input', (e) => {
+            splitLine.style.left = e.target.value + '%';
+        });
+
+        // 4. Process the Split Image via Canvas
+        btnSplit.addEventListener('click', () => {
+            const splitPercent = splitSlider.value / 100;
+            const splitX = rawImageObj.width * splitPercent;
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            try {
+                // Extract Left Side
+                canvas.width = splitX;
+                canvas.height = rawImageObj.height;
+                ctx.drawImage(rawImageObj, 0, 0, splitX, rawImageObj.height, 0, 0, splitX, rawImageObj.height);
+                imgLeft.src = canvas.toDataURL('image/jpeg', 0.9);
+
+                // Extract Right Side
+                canvas.width = rawImageObj.width - splitX;
+                canvas.height = rawImageObj.height;
+                ctx.drawImage(rawImageObj, splitX, 0, rawImageObj.width - splitX, rawImageObj.height, 0, 0, rawImageObj.width - splitX, rawImageObj.height);
+                imgRight.src = canvas.toDataURL('image/jpeg', 0.9);
+
+                // Transition UI
+                splitUI.style.display = 'none';
+                btnSplit.style.display = 'none';
+                btnSwap.style.display = 'inline-block';
+                stereoUI.style.display = 'flex';
+            } catch (err) {
+                // This happens if crossOrigin="Anonymous" failed and the canvas got tainted
+                console.error(err);
+                showError("Could not split image due to cross-origin security restrictions. Please download the image and upload it manually.");
+            }
+        });
+
+        // 5. Swap Left and Right Images
+        btnSwap.addEventListener('click', () => {
+            const tempSrc = imgLeft.src;
+            imgLeft.src = imgRight.src;
+            imgRight.src = tempSrc;
+
+            // Also swap their current drag positions to make it seamless
+            const tempTransform = currentTransformLeft;
+            currentTransformLeft = currentTransformRight;
+            currentTransformRight = tempTransform;
+
+            imgLeft.style.transform = `translateX(${currentTransformLeft}px)`;
+            imgRight.style.transform = `translateX(${currentTransformRight}px)`;
+        });
+
+        // 6. Drag Logic for Stereo Images (Left & Right independently)
+        function makeDraggable(element, isLeft) {
+            let isDragging = false;
+            let startX = 0;
+            
+            element.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                // Capture initial touch position minus any existing transform
+                let currentTransform = isLeft ? currentTransformLeft : currentTransformRight;
+                startX = e.clientX - currentTransform;
+                element.setPointerCapture(e.pointerId);
+            });
+
+            element.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                let newX = e.clientX - startX;
+                
+                if (isLeft) {
+                    currentTransformLeft = newX;
+                } else {
+                    currentTransformRight = newX;
+                }
+                
+                element.style.transform = `translateX(${newX}px)`;
+            });
+
+            const endDrag = (e) => { 
+                isDragging = false; 
+                if(element.hasPointerCapture(e.pointerId)) {
+                    element.releasePointerCapture(e.pointerId);
+                }
+            };
+            
+            element.addEventListener('pointerup', endDrag);
+            element.addEventListener('pointercancel', endDrag);
+        }
+
+        function resetDrags() {
+            currentTransformLeft = 0;
+            currentTransformRight = 0;
+            imgLeft.style.transform = 'translateX(0px)';
+            imgRight.style.transform = 'translateX(0px)';
+        }
+
+        // Initialize drag events on the stereo images
+        makeDraggable(imgLeft, true);
+        makeDraggable(imgRight, false);
+
+    </script>
+</body>
+</html>
